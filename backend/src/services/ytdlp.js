@@ -2,30 +2,41 @@ const { spawn, execSync } = require('child_process');
 const config = require('../config');
 
 
-// ── Resolve newest yt-dlp binary (same logic as subtitle.js + tts.js) ─────────
+// ── Resolve newest yt-dlp binary across all known paths ─────────────────────
 const YTDLP_BIN = (() => {
   const candidates = [
+    '/opt/homebrew/bin/yt-dlp',
+    '/usr/local/bin/yt-dlp',
     '/Library/Frameworks/Python.framework/Versions/3.12/bin/yt-dlp',
     '/Library/Frameworks/Python.framework/Versions/3.11/bin/yt-dlp',
-    '/usr/local/bin/yt-dlp',
-    '/opt/homebrew/bin/yt-dlp',
     'yt-dlp',
   ];
+  let bestBin = null;
+  let bestScore = -1;
+  let bestVersion = '';
+
   for (const c of candidates) {
     try {
       const v = execSync(`"${c}" --version 2>/dev/null`, { timeout: 3000 }).toString().trim();
-      const parts = v.split('.').map(Number);
-      if ((parts[0] || 0) * 10000 + (parts[1] || 0) * 100 + (parts[2] || 0) >= 2026060) {
-        console.log(`[ytdlp] Using binary: ${c} (${v})`);
-        try {
-          const targets = execSync(`"${c}" --list-impersonate-targets 2>/dev/null`, { timeout: 3000 }).toString();
-          console.log(`[ytdlp] Impersonation status:\n${targets.split('\n').slice(0, 15).join('\n')}`);
-        } catch (e) {
-          console.log(`[ytdlp] Impersonation check failed: ${e.message}`);
-        }
-        return c;
+      const parts = v.split('.').map((n) => parseInt(n, 10) || 0);
+      const score = (parts[0] || 0) * 10000 + (parts[1] || 0) * 100 + (parts[2] || 0);
+      if (score > bestScore) {
+        bestScore = score;
+        bestBin = c;
+        bestVersion = v;
       }
     } catch { /* try next */ }
+  }
+
+  if (bestBin) {
+    console.log(`[ytdlp] Using binary: ${bestBin} (${bestVersion})`);
+    try {
+      const targets = execSync(`"${bestBin}" --list-impersonate-targets 2>/dev/null`, { timeout: 3000 }).toString();
+      console.log(`[ytdlp] Impersonation status:\n${targets.split('\n').slice(0, 15).join('\n')}`);
+    } catch (e) {
+      console.log(`[ytdlp] Impersonation check failed: ${e.message}`);
+    }
+    return bestBin;
   }
   return 'yt-dlp';
 })();
@@ -126,13 +137,14 @@ setInterval(cleanCache, 2 * 60 * 1000);
  * Language code to display name mapping
  */
 const LANG_NAMES = {
-  en: 'English', 'en-US': 'English (US)', 'en-GB': 'English (UK)',
-  hi: 'Hindi', bn: 'Bangla', ja: 'Japanese', ko: 'Korean',
-  fr: 'French', 'fr-FR': 'French', de: 'German', 'de-DE': 'German',
-  es: 'Spanish', 'es-US': 'Spanish (US)', 'es-ES': 'Spanish (Spain)',
-  pt: 'Portuguese', 'pt-BR': 'Portuguese (BR)',
+  en: 'English', 'en-US': 'English (US)', 'en-GB': 'English (UK)', 'en-IN': 'English (India)',
+  hi: 'Hindi', 'hi-Latn': 'Hindi (Latin)', bn: 'Bangla', ja: 'Japanese', ko: 'Korean',
+  fr: 'French', 'fr-FR': 'French', 'fr-CA': 'French (Canada)', de: 'German', 'de-DE': 'German',
+  es: 'Spanish', 'es-US': 'Spanish (US)', 'es-ES': 'Spanish (Spain)', 'es-419': 'Spanish (Latin America)',
+  pt: 'Portuguese', 'pt-BR': 'Portuguese (BR)', 'pt-PT': 'Portuguese (PT)',
   it: 'Italian', 'it-IT': 'Italian',
   ru: 'Russian', zh: 'Chinese', 'zh-CN': 'Chinese (Simplified)',
+  'zh-Hans': 'Chinese (Simplified)', 'zh-Hant': 'Chinese (Traditional)', 'zh-TW': 'Chinese (Traditional)',
   ar: 'Arabic', tr: 'Turkish', th: 'Thai', vi: 'Vietnamese',
   id: 'Indonesian', ms: 'Malay', pl: 'Polish', nl: 'Dutch',
   sv: 'Swedish', da: 'Danish', no: 'Norwegian', fi: 'Finnish',
@@ -146,13 +158,14 @@ const LANG_NAMES = {
  * Language code to flag emoji mapping
  */
 const LANG_FLAGS = {
-  en: '🇺🇸', 'en-US': '🇺🇸', 'en-GB': '🇬🇧',
-  hi: '🇮🇳', bn: '🇧🇩', ja: '🇯🇵', ko: '🇰🇷',
-  fr: '🇫🇷', 'fr-FR': '🇫🇷', de: '🇩🇪', 'de-DE': '🇩🇪',
-  es: '🇪🇸', 'es-US': '🇺🇸', 'es-ES': '🇪🇸',
-  pt: '🇵🇹', 'pt-BR': '🇧🇷',
+  en: '🇺🇸', 'en-US': '🇺🇸', 'en-GB': '🇬🇧', 'en-IN': '🇮🇳',
+  hi: '🇮🇳', 'hi-Latn': '🇮🇳', bn: '🇧🇩', ja: '🇯🇵', ko: '🇰🇷',
+  fr: '🇫🇷', 'fr-FR': '🇫🇷', 'fr-CA': '🇨🇦', de: '🇩🇪', 'de-DE': '🇩🇪',
+  es: '🇪🇸', 'es-US': '🇺🇸', 'es-ES': '🇪🇸', 'es-419': '🇲🇽',
+  pt: '🇵🇹', 'pt-BR': '🇧🇷', 'pt-PT': '🇵🇹',
   it: '🇮🇹', 'it-IT': '🇮🇹',
   ru: '🇷🇺', zh: '🇨🇳', 'zh-CN': '🇨🇳',
+  'zh-Hans': '🇨🇳', 'zh-Hant': '🇹🇼', 'zh-TW': '🇹🇼',
   ar: '🇸🇦', tr: '🇹🇷', th: '🇹🇭', vi: '🇻🇳',
   id: '🇮🇩', ms: '🇲🇾', pl: '🇵🇱', nl: '🇳🇱',
   sv: '🇸🇪', da: '🇩🇰', no: '🇳🇴', fi: '🇫🇮',
@@ -249,14 +262,15 @@ function extractAudioTracks(rawUrl) {
       });
     });
     const strategies = [
-      // 📺 Try all clients (including TV) with Chrome TLS impersonation first.
-      // TVHTML5 client formats are NOT IP-locked, preventing 403 errors on user downloads.
+      // 📺 Try all clients (including TV/web_safari) with Chrome TLS impersonation first.
+      // This exposes dubbed multi-language audio tracks that single mobile clients miss.
       { useCookies: false, useImpersonate: true, useUserAgent: false, playerClient: 'all', label: 'optimized-impersonate-all' },
+      // 📺 Fallback: TV Samsung + Web Safari + Web Embedded with TLS impersonation
+      { useCookies: false, useImpersonate: true, useUserAgent: false, playerClient: 'tv_samsung,web_safari,web_embedded', label: 'impersonate-tv-safari' },
       // 💻 Fallback to Chrome simulated headers if curl_cffi is missing
       { useCookies: false, useImpersonate: false, useUserAgent: true, playerClient: 'all', label: 'optimized-chrome-ua-all' },
-      // 📱 Try mobile fallback if blocked
-      { useCookies: false, useImpersonate: false, useUserAgent: false, playerClient: 'android', label: 'android' },
-      { useCookies: false, useImpersonate: false, useUserAgent: false, playerClient: 'ios', label: 'ios' },
+      // 📱 Try mobile fallback with TLS impersonation if blocked
+      { useCookies: false, useImpersonate: true, useUserAgent: false, playerClient: 'android,ios', label: 'impersonate-mobile' },
     ];
     /**
      * Helper: run a single strategy and return a normalized outcome object.
@@ -326,7 +340,9 @@ function extractAudioTracks(rawUrl) {
               lastError = null;
               break;
             }
-            if (o.result && !bestResult) bestResult = o.result;
+            if (o.result && (!bestResult || o.result.audioTracks.length > bestResult.audioTracks.length)) {
+              bestResult = o.result;
+            }
             if (o.error) lastError = o.error;
           }
         }
@@ -425,29 +441,51 @@ function processExtractedInfo(info) {
 
   // Build audio tracks with quality options per language
   const audioTracks = [];
+  const BLOCKED_PROTOCOLS = ['m3u8', 'm3u8_native', 'http_dash_segments'];
+  const hasExplicitOriginal = audioFormats.some((f) =>
+    (f.format_note || '').toLowerCase().includes('original')
+  );
 
   for (const [langCode, formats] of Object.entries(langFormats)) {
-    // Sort by bitrate descending
-    formats.sort((a, b) => (b.abr || 0) - (a.abr || 0));
+    // Sort: direct HTTPS before m3u8/HLS, non-DRC before DRC, higher bitrate first,
+    // and format 234 (high) before 233 (low) when bitrate is missing.
+    formats.sort((a, b) => {
+      const aDirect = a.url && a.protocol && !BLOCKED_PROTOCOLS.includes(a.protocol) ? 1 : 0;
+      const bDirect = b.url && b.protocol && !BLOCKED_PROTOCOLS.includes(b.protocol) ? 1 : 0;
+      if (bDirect !== aDirect) return bDirect - aDirect;
 
+      const abrDiff = (b.abr || 0) - (a.abr || 0);
+      if (abrDiff !== 0) return abrDiff;
+
+      const aDrc = (a.format_id || '').includes('drc') ? 1 : 0;
+      const bDrc = (b.format_id || '').includes('drc') ? 1 : 0;
+      if (aDrc !== bDrc) return aDrc - bDrc;
+
+      return (b.format_id || '').localeCompare(a.format_id || '', undefined, { numeric: true });
+    });
+
+    const allNotes = formats.map((f) => (f.format_note || '').toLowerCase());
     const formatNote = formats[0].format_note || '';
-    let langName = LANG_NAMES[langCode] || formatNote.split(',')[0].trim() || 'Original Audio';
+    let langName =
+      LANG_NAMES[langCode] ||
+      formatNote.split(',')[0].split(' - ')[0].trim() ||
+      'Original Audio';
 
     // Clean up generic/empty names
     if (langName.toLowerCase() === 'default' || langName.toLowerCase() === 'dash audio' || langName === '') {
       langName = 'Original Audio';
     }
 
-    const isOriginal = langCode === 'default' ||
-      formatNote.toLowerCase().includes('original') ||
-      formatNote.toLowerCase().includes('default');
+    const isOriginal =
+      langCode === 'default' ||
+      allNotes.some((n) => n.includes('original')) ||
+      (!hasExplicitOriginal && allNotes.some((n) => n.includes('default') && !n.includes('dubbed')));
 
     if (isOriginal && !langName.includes('Original')) {
       langName += ' (Original)';
     }
 
     // Helper: check if a format has a usable direct URL (same logic as existing Downloader)
-    const BLOCKED_PROTOCOLS = ['m3u8', 'm3u8_native', 'http_dash_segments'];
     const getDirectUrl = (f) => {
       if (f.url && f.protocol && !BLOCKED_PROTOCOLS.includes(f.protocol)) {
         return rewriteGooglevideoUrl(f.url);
@@ -555,7 +593,6 @@ function processExtractedInfo(info) {
     return (b.tbr || 0) - (a.tbr || 0);
   });
 
-  const BLOCKED_PROTOCOLS = ['m3u8', 'm3u8_native', 'http_dash_segments'];
   const videoTracks = videoFormats.map(f => ({
     formatId: f.format_id,
     ext: f.ext || 'mp4',
@@ -657,14 +694,15 @@ function getStreamUrl(rawUrl, formatId) {
     });
 
     const strategies = [
-      // 💻 Try optimized clients with Chrome TLS impersonation (needs curl_cffi in container)
-      { useCookies: false, useImpersonate: true, useUserAgent: false, playerClient: 'android,web_embedded', label: 'optimized-impersonate' },
+      // 📺 Try all clients with Chrome TLS impersonation so any extracted formatId resolves
+      { useCookies: false, useImpersonate: true, useUserAgent: false, playerClient: 'all', label: 'optimized-impersonate-all' },
+      // 📺 Fallback: TV Samsung + Web Safari + Android + Web Embedded with TLS impersonation
+      { useCookies: false, useImpersonate: true, useUserAgent: false, playerClient: 'tv_samsung,web_safari,android,web_embedded', label: 'impersonate-tv-safari' },
       // 💻 Fallback to Chrome simulated headers if curl_cffi is missing
-      { useCookies: false, useImpersonate: false, useUserAgent: true, playerClient: 'android,web_embedded', label: 'optimized-chrome-ua' },
-      // 📱 Try mobile fallback if blocked
-      { useCookies: false, useImpersonate: false, useUserAgent: false, playerClient: 'android', label: 'android' },
-      { useCookies: false, useImpersonate: false, useUserAgent: false, playerClient: 'ios', label: 'ios' },
-      { useCookies: false, useImpersonate: false, useUserAgent: false, playerClient: 'tv', label: 'tv' },
+      { useCookies: false, useImpersonate: false, useUserAgent: true, playerClient: 'all', label: 'optimized-chrome-ua-all' },
+      // 📱 Try mobile/tv fallbacks
+      { useCookies: false, useImpersonate: true, useUserAgent: false, playerClient: 'android', label: 'android' },
+      { useCookies: false, useImpersonate: true, useUserAgent: false, playerClient: 'ios', label: 'ios' },
     ];
 
     (async () => {
